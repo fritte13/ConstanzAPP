@@ -317,4 +317,155 @@ function comparePricesForCity(itemName, category, cityName) {
 }
 
 export default function App() {
-  // Estados de autenticación y
+    // Estados de autenticación y usuario
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState('login');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [displayNameInput, setDisplayNameInput] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  // Estados de navegación y tema
+  const [activeTab, setActiveTab] = useState('lista');
+  const [themeId, setThemeId] = useState('mujer');
+  const [darkMode, setDarkMode] = useState(false);
+
+  // Estados de familia
+  const [familyId, setFamilyId] = useState(null);
+  const [familyData, setFamilyData] = useState(null);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [familyError, setFamilyError] = useState('');
+  const [isEditingFamilyName, setIsEditingFamilyName] = useState(false);
+  const [familyNameEdit, setFamilyNameEdit] = useState('Familia Fritte Cárcamo');
+
+  // Estados de lista de compras
+  const [items, setItems] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterCategory, setFilterCategory] = useState('todas');
+  const [groupByStore, setGroupByStore] = useState(false);
+  const [expandedItemId, setExpandedItemId] = useState(null);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemQty, setNewItemQty] = useState('1');
+  const [newItemCategory, setNewItemCategory] = useState('aseo');
+  const [newItemNote, setNewItemNote] = useState('');
+
+  // Estados de GPS y ubicación
+  const [selectedCity, setSelectedCity] = useState('Osorno');
+  const [gpsStatus, setGpsStatus] = useState('Selección manual: Osorno');
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [showPriceTooltip, setShowPriceTooltip] = useState(false);
+
+  // Estados de notificaciones
+  const [toasts, setToasts] = useState([]);
+  const [browserNotifEnabled, setBrowserNotifEnabled] = useState(false);
+  const isInitialLoadRef = useRef(true);
+  const prevItemsRef = useRef([]);
+
+  const theme = THEME_CONFIG[themeId][darkMode ? 'dark' : 'light'];
+
+  const showToast = (message, type = 'info') => {
+    const id = Date.now() + '-' + Math.random();
+    setToasts((prev) => [...prev.slice(-2), { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3500);
+    if (browserNotifEnabled && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification('ConstanzAPP', { body: message });
+      } catch {
+        // Ignorar si el navegador bloquea la notificación
+      }
+    }
+  };
+
+  // --- 1. AUTENTICACIÓN INICIAL (REGLA 3 + Modo Demo Local) ---
+  useEffect(() => {
+    if (!hasValidFirebaseConfig || !auth) {
+      const savedUser = localStorage.getItem('constanzapp_demo_user');
+      if (savedUser) {
+        setUser(JSON.parse(savedUser));
+      } else {
+        const guest = {
+          uid: 'demo-user-1',
+          displayName: 'Constanza',
+          email: null,
+          isAnonymous: true
+        };
+        setUser(guest);
+        localStorage.setItem('constanzapp_demo_user', JSON.stringify(guest));
+      }
+      setAuthLoading(false);
+      return;
+    }
+
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error('Error en auth inicial:', err);
+      }
+    };
+    initAuth();
+
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // --- 2. ESCUCHAR PERFIL DE USUARIO Y FAMILIA ---
+  useEffect(() => {
+    if (!user) return;
+    if (!hasValidFirebaseConfig || !db) {
+      const savedPref = localStorage.getItem('constanzapp_demo_pref');
+      if (savedPref) {
+        const data = JSON.parse(savedPref);
+        if (data.familyId) setFamilyId(data.familyId);
+        if (data.themeId && THEME_CONFIG[data.themeId]) setThemeId(data.themeId);
+        if (typeof data.darkMode === 'boolean') setDarkMode(data.darkMode);
+        if (data.city) setSelectedCity(data.city);
+      }
+      return;
+    }
+    const userDocRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main');
+    const unsub = onSnapshot(
+      userDocRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.familyId) setFamilyId(data.familyId);
+          if (data.themeId && THEME_CONFIG[data.themeId]) setThemeId(data.themeId);
+          if (typeof data.darkMode === 'boolean') setDarkMode(data.darkMode);
+          if (data.city) setSelectedCity(data.city);
+        }
+      },
+      (err) => console.error('Error leyendo perfil:', err)
+    );
+    return () => unsub();
+  }, [user]);
+
+  // --- 3. ESCUCHAR DATOS DEL GRUPO FAMILIAR ---
+  useEffect(() => {
+    if (!user || !familyId) return;
+    if (!hasValidFirebaseConfig || !db) {
+      const savedFam = localStorage.getItem('constanzapp_demo_family_' + familyId);
+      if (savedFam) {
+        const data = JSON.parse(savedFam);
+        setFamilyData(data);
+        setFamilyNameEdit(data.name || 'Familia Fritte Cárcamo');
+      }
+      return;
+    }
+    const famRef = doc(db, 'artifacts', appId, 'public', 'data', 'families', familyId);
+    const unsub = onSnapshot(
+      famRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
