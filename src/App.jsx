@@ -296,7 +296,8 @@ function comparePricesForCity(itemName, category, cityName) {
   const basePrice = quickMatch ? quickMatch.basePrice : baseByCat[category] || 2000;
 
   let hash = 0;
-  const seedStr = `${itemName.toLowerCase()}-${city.name}`;
+  const seedStr = itemName.toLowerCase() + '-' + city.name;
+
   for (let i = 0; i < seedStr.length; i++) {
     hash = (hash * 31 + seedStr.charCodeAt(i)) % 10000;
   }
